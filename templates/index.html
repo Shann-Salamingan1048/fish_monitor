@@ -1,106 +1,270 @@
-{% extends "base.html" %}
-{% set page = "index" %}
-{% set title = "Real-Time Readout" %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='aquarium.css') }}?v=9">{% endblock %}
-{% block content %}
-<section class="reef" data-light="day" data-zone="{{ tank_timezone }}" aria-labelledby="reef-title">
-  <div class="reef-shade" aria-hidden="true"></div>
-  <div class="reef-ripple" aria-hidden="true"></div>
-  <div class="reef-bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <div class="reef-school" aria-hidden="true">
-    {% for i in range(10) %}
-    {% set fish = ['clownfish','blue-tang','yellow-tang'][i % 3] %}
-    <div class="swim-lane" data-species="{{ fish }}"><div class="swim-turn"><img src="{{ url_for('static', filename='fish/' ~ fish ~ '.webp') }}" alt="" draggable="false"></div></div>
-    {% endfor %}
-  </div>
-  <details class="reef-instruments" open>
-    <summary class="reef-panel-head">
-      <i class="ico ico-probes" aria-hidden="true"></i>
-      <span class="panel-heading"><strong id="reef-title">Real-Time Readout</strong><span class="closed-caption">Sensors</span><span class="reef-clock"><span id="time-val">—</span> · {{ tank_timezone }}</span></span>
-      <span id="reef-signal">Waiting</span><i class="ico ico-chevron" aria-hidden="true"></i>
-    </summary>
-    <div class="probe-list">
-      {% for key, label, symbol, graph in [('temp','Water Temperature','temp','tempChart'),('ph','Water pH','ph','phChart'),('water','Water Level','level','floatChart'),('clarity','Water Clarity (Turbidity)','clarity','turbidityChart')] %}
-      <details class="probe probe-{{ key }}" data-probe="{{ key }}">
-        <summary>
-          <span class="probe-label"><i class="ico ico-{{ symbol }}" aria-hidden="true"></i>{{ label }}</span>
-          <span class="probe-state">Waiting</span>
-          <strong id="{{ key }}-val">—</strong>
-          <canvas width="160" height="48" aria-hidden="true"></canvas>
-          <span class="probe-scale" aria-hidden="true"><i hidden></i></span>
-          <span class="probe-ends"><span></span><span></span></span>
-        </summary>
-        <div class="probe-detail"><span>Waiting for readings</span><a href="/graphs#{{ graph }}">View graph ↗</a></div>
-      </details>
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0"><script> try { document.documentElement.dataset.theme = localStorage.getItem('aquapi.theme') === 'light' ? 'light' : 'dark'; } catch (_) {}
+</script><title>AquaPi · {{ title }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=37"></head>
+<body class="audience-mode" data-page="{{ page }}">
+  <div class="dashboard app-shell"><header class="app-header">
+  <button id="nav-toggle" type="button" aria-label="Navigation menu" aria-controls="main-nav" aria-expanded="false">
+  <span class="ico ico-menu" aria-hidden="true"></span></button>
+  <a class="app-brand" href="/" aria-label="AquaPi home"><span class="brand-mark" aria-hidden="true">
+  <i class="ico ico-wave"></i></span>AquaPi</a><a id="role-text" class="access-link" href="/access">Viewer · Sign in
+  </a></header>
+<nav id="main-nav" class="app-nav" aria-label="Main navigation">
+  {% for key, label, path in [('index','Overview','/'),('feeding','Feeding','/feeding'),('water','Water Changes','/water-changes'),('fan','Cooling Fan','/cooling-fan'),('camera','Camera','/camera'),('graphs','Graphs','/graphs'),('settings','System settings','/settings')] %}
+    <a href="{{ path }}" {% if page == key %}aria-current="page"{% endif %}>
+    <i class="ico ico-{{ key }}" aria-hidden="true"></i> {{ label }}</a>
+  {% endfor %}
+  {% if developer_visible %}
+    <a id="developer-nav" href="/developer" {% if page == 'developer' %}aria-current="page"{% endif %}>
+    <i class="ico ico-developer" aria-hidden="true"></i> Developer option</a>
+  {% endif %}
+</nav>
+<main id="main-content" class="page-content page-{{ page }}">
+  <div class="page-heading"><h1><i class="ico ico-{{ page }}" aria-hidden="true"></i> {{ title }}</h1></div>
+  {% if page in ['feeding','water','fan','camera','settings'] %}
+    <p class="access-note" data-admin-hint><a href="/access">Sign in</a> to use controls.</p>
+  {% endif %}
+  {% if page == 'index' %}
+    <section class="reef" data-light="day" data-zone="{{ tank_timezone }}" aria-labelledby="reef-title">
+      <div class="reef-shade" aria-hidden="true"></div><div class="reef-ripple" aria-hidden="true"></div>
+      <div class="reef-bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="reef-school" aria-hidden="true">
+      {% for i in range(10) %}
+        {% set fish = ['clownfish','blue-tang','yellow-tang'][i % 3] %} <div class="swim-lane" data-species="{{ fish }}">
+        <div class="swim-turn">
+        <img src="{{ url_for('static', filename='fish/' ~ fish ~ '.webp') }}" alt="" draggable="false"></div></div>
       {% endfor %}
-    </div>
-    <a class="reef-trends" href="/graphs">Trend history <span aria-hidden="true">↗</span></a>
-  </details>
-  <div class="reef-dock">
-    <div class="fish-controls" role="group" aria-label="Animated fish">
-      <button type="button" id="fish-remove" aria-label="Remove the last fish" title="Remove the last fish"><i class="ico ico-minus" aria-hidden="true"></i></button>
-      <button type="button" id="fish-add" aria-haspopup="dialog" aria-controls="fish-picker"><i class="ico ico-plus" aria-hidden="true"></i> Add fish</button>
-      <button type="button" id="fish-clear">Clear all fish</button>
-      <output id="fish-count" aria-label="Animated fish count">10</output>
-    </div>
-    <div class="light-control"><label for="reef-light"><i class="ico ico-light" aria-hidden="true"></i> Lighting</label>
-    <select id="reef-light">
-      <option value="auto">Automatic</option><option value="dawn">Dawn</option>
-      <option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option>
-    </select><span id="reef-period"></span></div>
-    <button id="reef-motion" aria-pressed="false" type="button"><i class="ico ico-motion" aria-hidden="true"></i> <span>Pause motion</span></button>
-    <button id="reef-ripple" type="button"><i class="ico ico-ripple" aria-hidden="true"></i> Ripple water</button>
-  </div>
-</section>
-<dialog id="fish-picker" aria-labelledby="fish-picker-title">
-  <header><h2 id="fish-picker-title">Choose a fish</h2>
-    <button type="button" id="fish-picker-close" aria-label="Close fish picker">×</button>
-  </header>
-  <div class="fish-quantity-row">
-    <label for="fish-quantity">Quantity</label>
-    <select id="fish-quantity" aria-describedby="fish-space"></select>
-    <span id="fish-space"></span>
-  </div>
-  <div class="fish-choices">
-    {% for species, label in [
-      ('tiger-barb', 'Tiger Barb'), ('glo-tetra', 'Pink Glo Tetra'),
-      ('glo-tetra-orange', 'Orange Glo Tetra'), ('glo-tetra-red', 'Red Glo Tetra'),
-      ('glo-tetra-green', 'Green Glo Tetra'), ('glo-tetra-blue', 'Blue Glo Tetra'),
-      ('clownfish', 'Clownfish'), ('blue-tang', 'Blue Tang'), ('yellow-tang', 'Yellow Tang')
-    ] %}
-    {% set sprite = 'glo-tetra' if species.startswith('glo-tetra-') else species %}
-    <button type="button" data-species="{{ species }}">
-      <img src="{{ url_for('static', filename='fish/' ~ sprite ~ '.webp') }}" alt="">
-      <span>{{ label }}</span><i class="ico ico-plus" aria-hidden="true"></i>
-    </button>
+      </div><details class="reef-instruments" open><summary class="reef-panel-head">
+      <i class="ico ico-probes" aria-hidden="true"></i><span class="panel-heading"><strong id="reef-title">Real-Time Readout
+      </strong><span class="closed-caption">Sensors</span><span class="reef-clock"><span id="time-val">—</span> · {{ tank_timezone }}
+      </span></span><span id="reef-signal">Waiting</span><i class="ico ico-chevron" aria-hidden="true"></i></summary>
+      <div class="probe-list">
+      {% for key, label, symbol, graph in [('temp','Water Temperature','temp','tempChart'),('ph','Water pH','ph','phChart'),('water','Water Level','level','floatChart'),('clarity','Water Clarity (Turbidity)','clarity','turbidityChart')] %}
+        <details class="probe probe-{{ key }}" data-probe="{{ key }}">
+          <summary><span class="probe-label"><i class="ico ico-{{ symbol }}" aria-hidden="true"></i>{{ label }}</span>
+          <span class="probe-state">Waiting</span><strong id="{{ key }}-val">—</strong>
+          <canvas width="160" height="48" aria-hidden="true"></canvas><span class="probe-scale" aria-hidden="true"><i hidden>
+          </i></span><span class="probe-ends"><span></span><span></span></span></summary><div class="probe-detail"><span>Waiting for readings
+          </span><a href="/graphs#{{ graph }}">View graph ↗</a></div></details>
+      {% endfor %}
+      </div><a class="reef-trends" href="/graphs">Trend history <span aria-hidden="true">↗</span></a></details>
+    <div class="reef-dock"><div class="fish-controls" role="group" aria-label="Animated fish">
+    <button type="button" id="fish-remove" aria-label="Remove the last fish" title="Remove the last fish">
+    <i class="ico ico-minus" aria-hidden="true"></i></button>
+    <button type="button" id="fish-add" aria-haspopup="dialog" aria-controls="fish-picker">
+    <i class="ico ico-plus" aria-hidden="true"></i> Add fish</button><button type="button" id="fish-clear">Clear all fish
+    </button><output id="fish-count" aria-label="Animated fish count">10</output></div><div class="light-control">
+    <label for="reef-light"><i class="ico ico-light" aria-hidden="true"></i> Lighting</label><select id="reef-light">
+    <option value="auto">Automatic</option><option value="dawn">Dawn</option><option value="day">Day</option>
+    <option value="dusk">Dusk</option><option value="night">Night</option></select><span id="reef-period"></span></div>
+    <button id="reef-motion" aria-pressed="false" type="button"><i class="ico ico-motion" aria-hidden="true"></i><span>Pause motion
+    </span></button><button id="reef-ripple" type="button"><i class="ico ico-ripple" aria-hidden="true"></i> Ripple water
+    </button></div></section>
+  <dialog id="fish-picker" aria-labelledby="fish-picker-title">
+    <header>
+      <h2 id="fish-picker-title">Choose a fish</h2>
+      <button type="button" id="fish-picker-close" aria-label="Close fish picker">×</button></header>
+    <div class="fish-quantity-row"><label for="fish-quantity">Quantity</label>
+    <select id="fish-quantity" aria-describedby="fish-space"></select><span id="fish-space"></span></div>
+    <div class="fish-choices">
+    {% for species, label in [ ('tiger-barb', 'Tiger Barb'), ('glo-tetra', 'Pink Glo Tetra'), ('glo-tetra-orange', 'Orange Glo Tetra'), ('glo-tetra-red', 'Red Glo Tetra'), ('glo-tetra-green', 'Green Glo Tetra'), ('glo-tetra-blue', 'Blue Glo Tetra'), ('clownfish', 'Clownfish'), ('blue-tang', 'Blue Tang'), ('yellow-tang', 'Yellow Tang') ] %}
+      {% set sprite = 'glo-tetra' if species.startswith('glo-tetra-') else species %}
+      <button type="button" data-species="{{ species }}">
+      <img src="{{ url_for('static', filename='fish/' ~ sprite ~ '.webp') }}" alt=""><span>{{ label }}</span>
+      <i class="ico ico-plus" aria-hidden="true"></i></button>
     {% endfor %}
-  </div>
-</dialog>
-<section class="reef-equipment" aria-label="Equipment">
-  <a href="/feeding"><span><i class="ico ico-feeding" aria-hidden="true"></i> Feeding</span><strong id="feed-mode-val">—</strong></a>
-  <a href="/water-changes"><span><i class="ico ico-water" aria-hidden="true"></i> Water pumps</span><strong id="pump-mode-val">—</strong></a>
-  <a href="/cooling-fan"><span><i class="ico ico-fan" aria-hidden="true"></i> Cooling fan</span><strong data-fan-status>—</strong></a>
+    </div></dialog>
+  <section class="reef-equipment" aria-label="Equipment">
+    <a href="/feeding"><span><i class="ico ico-feeding" aria-hidden="true"></i> Feeding</span>
+    <strong id="feed-mode-val">—</strong></a><a href="/water-changes"><span>
+    <i class="ico ico-water" aria-hidden="true"></i> Water pumps</span><strong id="pump-mode-val">—</strong></a>
+    <a href="/cooling-fan"><span><i class="ico ico-fan" aria-hidden="true"></i> Cooling fan</span>
+    <strong data-fan-status>—</strong></a></section>
+  <p id="quality-confirmation-status" class="confirmation-note" role="status" hidden></p>
+  <div class="smart-alert-panel"><div class="smart-alert-head"><div><h3><i class="fas fa-bell"></i> Notifications
+  </h3></div><span id="alert-updated" class="alert-updated">Waiting for data</span></div>
+  <div id="alert-summary" class="alert-summary safe"><i class="fas fa-circle-info"></i><span>Checking sensor limits and trends...
+  </span></div><div id="alert-list" class="alert-list"><div class="empty-alert"><i class="fas fa-fish"></i><span>No active warnings yet.
+  </span></div></div></div>
+{% elif page == 'camera' %}
+  <section class="card camera-card">
+    <div class="card-title wrap-title"><div class="icon-box purple-icon"><i class="fas fa-camera"></i></div><div><h2>Live Camera
+    </h2></div><span class="live-label">● LIVE</span></div><div class="camera-frame">
+    <img id="camera-stream" alt="Raspberry Pi camera stream"></div><div class="camera-buttons">
+    <button onclick="reloadCamera()" title="Reload camera">Reload camera</button><label for="camera-feed-cycles">Feeding cycles
+    </label>
+    <input id="camera-feed-cycles" type="number" min="1" max="4294967295" step="1" value="1" disabled aria-describedby="camera-feeder-message">
+    <button onclick="sendCommand('feed')" class="feed-small" disabled><i class="fas fa-heart"></i> Feed now</button>
+    </div><p id="camera-feeder-status" class="camera-feeder-note" role="status"></p>
+    <p id="camera-feeder-message" class="camera-feeder-note" role="status"></p></section>
+  <section class="card controls-card">
+    <div><h2>Camera Controls</h2><p id="servo-position-text"></p></div><div class="control-grid">
+    <span aria-hidden="true"></span><button onclick="sendCommand('up')">Up</button><span aria-hidden="true"></span>
+    <button onclick="sendCommand('left')">Left</button><button onclick="sendCommand('center')">Center</button>
+    <button onclick="sendCommand('right')">Right</button><span aria-hidden="true"></span>
+    <button onclick="sendCommand('down')">Down</button><span aria-hidden="true"></span></div></section>
+{% elif page == 'graphs' %}
+  <div class="graph-page-grid"><section class="card graph-card"><div class="card-title compact-title">
+  <div class="icon-box orange-icon"><i class="fas fa-thermometer-half"></i></div><div><h2>Temperature</h2></div>
+  </div><canvas role="img" aria-label="Recent sensor readings" id="tempChart"></canvas></section>
+<section class="card graph-card">
+  <div class="card-title compact-title"><div class="icon-box green-icon"><i class="fas fa-vial"></i></div><div><h2>pH Level
+  </h2></div></div><canvas role="img" aria-label="Recent sensor readings" id="phChart"></canvas></section>
+<section class="card graph-card">
+  <div class="card-title compact-title"><div class="icon-box blue-icon"><i class="fas fa-tint"></i></div><div><h2>Water Level
+  </h2></div></div><canvas role="img" aria-label="Recent sensor readings" id="floatChart"></canvas></section>
+<section class="card graph-card">
+  <div class="card-title compact-title"><div class="icon-box mint-icon"><i class="fas fa-eye"></i></div><div><h2>Water Clarity (Turbidity)
+  </h2></div></div><canvas role="img" aria-label="Recent sensor readings" id="turbidityChart"></canvas>
+  <p id="clarity-plot-status" class="control-note" role="status"></p></section>
+</div>
+{% elif page == 'feeding' %}
+  <nav class="section-links" aria-label="Feeding sections">
+    <a href="#schedule-section">Schedule</a><a href="#custom-feeder">Feed now</a></nav>
+  <section id="schedule-section" class="card feeding-schedule-card">
+    <div class="card-title schedule-title"><div class="icon-box green-icon"><i class="fas fa-calendar-check"></i></div>
+    <div><h2>Feeding Schedule</h2></div><div class="schedule-summary"><strong id="next-feeding-text">No automatic feeding scheduled
+    </strong><span id="feeding-timezone-text">Timezone: loading…</span></div></div>
+    <form id="feeding-schedule-form" class="schedule-form" hidden>
+      <label> Day <select id="feeding-day" required><option value="7">Every day (Monday–Sunday)</option>
+      <option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option>
+      <option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option>
+      <option value="6">Sunday</option></select></label><label> Time
+      <input id="feeding-time" type="time" step="60" required></label><label>Cycles per feeding
+      <input id="feeding-cycles" type="number" min="1" step="1" value="3" required></label>
+      <button id="save-feeding-schedule" class="mode-btn" type="submit"><i class="fas fa-plus"></i> Add Schedule
+      </button><button id="cancel-feeding-edit" class="mode-btn muted" type="button" hidden>Cancel</button></form>
+    <p id="feeding-schedule-message" class="schedule-message" aria-live="polite"></p>
+    <div id="feeding-schedule-list" class="feeding-schedule-list"><div class="schedule-empty">
+    <i class="fas fa-spinner fa-spin"></i><span>Loading feeding schedules…</span></div></div></section>
+  <section id="custom-feeder" class="card custom-feeder" hidden>
+    <h3>Feed Your Fish Now</h3><div class="feeder-actions"><label for="manual-feed-cycles">Cycles (whole number)
+    </label><input id="manual-feed-cycles" type="number" min="1" step="1" value="1">
+    <button type="button" class="mode-btn" id="feed-custom" onclick="feederAction('feed')">Feed now</button></div>
+    <p id="feeder-status" role="status">Checking feeder connection…</p><p id="feeder-message" role="status"></p>
+  </section>
+{% elif page == 'water' %}
+  <section id="admin-control-panel" class="card" style="display:none">
+    <h2>Drain and refill</h2><p id="water-control-status" role="status"></p>
+    <div id="manual-override-panel" class="manual-override-panel" ><div class="manual-control-grid">
+    <button type="button" class="pump-btn extract" onclick="sendWaterAction('extract_start')">
+    <i class="fas fa-arrow-up-from-water-pump"></i> Drain water</button>
+    <button type="button" class="pump-btn muted" onclick="sendWaterAction('extract_stop')">Stop draining</button>
+    <button type="button" class="pump-btn insert" onclick="sendWaterAction('insert_start')">
+    <i class="fas fa-faucet-drip"></i> Refill water</button>
+    <button type="button" class="pump-btn muted" onclick="sendWaterAction('insert_stop')">Stop refilling</button>
+    <button type="button" class="pump-btn insert" onclick="sendWaterAction('both_start')"><i class="fas fa-water"></i> Both pumps — drain + refill
+    </button><button type="button" class="pump-btn danger" onclick="sendWaterAction('stop_all')">
+    <i class="fas fa-stop"></i> Stop All Pumps</button>
+    <button type="button" class="pump-btn auto" onclick="sendWaterAction('auto_resume')"><i class="fas fa-rotate"></i> Resume automatic control
+    </button></div></div></section>
+  <section id="water-schedule" class="card feeding-schedule-card">
+    <div class="card-title schedule-title"><span class="icon-box water-icon" aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+    <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 10h18m-14 5h4"/></svg></span><h2>Water-change schedule
+    </h2><div class="schedule-summary"><strong id="water-schedule-next" role="status">Checking schedule…</strong>
+    <span id="water-timezone"></span></div></div><form id="water-schedule-form" class="schedule-form" hidden><label>Day
+    <select id="water-day">
+    {% for name in ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday','Every day (Monday–Sunday)'] %}
+      <option value="{{ loop.index0 }}">{{ name }}</option>
+    {% endfor %}
+    </select></label><label>Time<input id="water-time" type="time" required></label><label>Shared duration (seconds)
+    <input id="water-duration" type="number" min="1" max="600" step="1" placeholder="60 = 1 minute" aria-describedby="water-duration-help" required>
+    </label><div class="calibration-actions"><button type="submit" id="water-save" class="mode-btn">Add schedule
+    </button><button type="button" id="water-cancel" class="mode-btn muted" hidden>Cancel edit</button></div></form>
+  <p id="water-duration-help">One timer: 60 seconds = 1 minute. Both pumps run together. High water temporarily pauses refill; low water pauses draining. Both resume after the Normal level stays stable for 2 seconds. The timer keeps running during corrections. Invalid readings or a connection fault end the run.
+  </p><p id="water-schedule-message" class="schedule-message" role="status"></p>
+  <div id="water-schedule-list" class="feeding-schedule-list"></div><div class="water-run-status"><div><h3>Water-change status
+  </h3><p id="water-change-state" role="status">Checking controller…</p></div>
+  <button type="button" id="water-change-stop" class="mode-btn danger" hidden>Stop water change</button></div>
 </section>
-<p id="quality-confirmation-status" class="confirmation-note" role="status" hidden></p>
-                <div class="smart-alert-panel">
-                    <div class="smart-alert-head">
-                        <div>
-                            <h3><i class="fas fa-bell"></i> Notifications</h3>
-                        </div>
-                        <span id="alert-updated" class="alert-updated">Waiting for data</span>
-                    </div>
-
-                    <div id="alert-summary" class="alert-summary safe">
-                        <i class="fas fa-circle-info"></i>
-                        <span>Checking sensor limits and trends...</span>
-                    </div>
-
-                    <div id="alert-list" class="alert-list">
-                        <div class="empty-alert">
-                            <i class="fas fa-fish"></i>
-                            <span>No active warnings yet.</span>
-                        </div>
-                    </div>
-                </div>
-{% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='aquarium.js') }}?v=8"></script>{% endblock %}
+{% elif page == 'fan' %}
+  <section id="fan-control-panel" class="card fan-controls">
+    <h2>Fan status</h2><p data-fan-status role="status">Waiting for MegaOutput…</p>
+    <div id="fan-mode-actions" class="feeder-actions" hidden aria-label="Cooling fan mode">
+    <button type="button" class="mode-btn" data-fan-mode="AUTO" onclick="setFanMode('AUTO')" disabled>Auto</button>
+    <button type="button" class="mode-btn" data-fan-mode="ON" onclick="setFanMode('ON')" disabled>Fan on</button>
+    <button type="button" class="mode-btn muted" data-fan-mode="OFF" onclick="setFanMode('OFF')" disabled>Fan off
+    </button></div><p id="fan-message" role="status"></p></section>
+{% elif page == 'settings' %}
+  <section class="card settings-form display-settings">
+    <h2>Display</h2><label for="display-theme">Theme</label><select id="display-theme"><option value="light">Light
+    </option><option value="dark">Dark</option></select><label for="temperature-unit">Temperature unit</label>
+    <select id="temperature-unit"><option value="C">Celsius (°C)</option><option value="F">Fahrenheit (°F)</option>
+    </select></section>
+  <section id="admin-limit-panel" class="card settings-form" style="display:none">
+    <h2>Alert settings</h2><fieldset><legend>Temperature</legend><div class="field-pair"><label>Warning
+    <span data-temperature-unit>°C</span><input id="tempLimit" type="number" step="0.1"></label><label>Critical
+    <span data-temperature-unit>°C</span><input id="tempCriticalLimit" type="number" step="0.1"></label></div>
+  </fieldset>
+  <fieldset>
+    <legend>pH · Warning range</legend><div class="field-pair"><label>Lower
+    <input id="phLowLimit" type="number" min="0" max="14" step="0.1"></label><label>Upper
+    <input id="phHighLimit" type="number" min="0" max="14" step="0.1"></label></div></fieldset>
+  <fieldset>
+    <legend>pH · Critical limits</legend><div class="field-pair"><label>Lower
+    <input id="phCriticalLowLimit" type="number" min="0" max="14" step="0.1"></label><label>Upper
+    <input id="phCriticalHighLimit" type="number" min="0" max="14" step="0.1"></label></div></fieldset>
+  <details>
+    <summary>Advanced settings</summary><div class="field-pair"><label>Website viewers
+    <input id="maxWebsiteViewers" type="number" min="1" step="1"></label><label>Camera viewers
+    <input id="maxCameraViewers" type="number" min="1" step="1"></label><label>Prediction history (seconds)
+    <input id="predictionDelaySeconds" type="number" min="1" step="1"></label><label>Prediction display time (seconds)
+    <input id="predictionAlertDurationSeconds" type="number" min="1" step="1"></label><label>Maximum signed-in Admin devices
+    <input id="maxAdminSessions" type="number" min="1" step="1"></label></div></details>
+  <button id="save-limits" class="mode-btn" type="button">Save settings</button>
+  <p id="mode-message" role="status" aria-live="polite"></p></section>
+{% elif page == 'access' %}
+  <section id="role-panel" class="card access-card">
+    <h2>Admin access</h2><p id="admin-session-text">Admin sessions: —</p>
+    <form id="admin-login-panel" class="mode-grid">
+      <label for="admin-pin">Admin PIN</label>
+      <input id="admin-pin" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+      <button id="login-admin" class="mode-btn" type="submit">Sign in</button></form>
+    <button id="logout-admin" class="mode-btn muted" type="button" hidden>Sign out</button>
+    <p id="mode-message" role="status" aria-live="polite"></p><p class="control-note">Change the PIN in the desktop app: Controls & settings → Admin PIN.
+    </p></section>
+{% elif page == 'developer' %}
+  <nav class="section-links" aria-label="Developer sections">
+    <a href="#sensor-controls">Sensors</a><a href="#calibration-form">Calibration</a></nav>
+  <section id="sensor-controls-mount">
+  </section>
+  <section class="card settings-form">
+    <h2>Sensor calibration</h2><p id="calibration-mode" role="status"></p><div class="calibration-actions">
+    <button type="button" id="calibration-start" class="mode-btn">Start calibration</button>
+    <button type="button" id="calibration-finish" class="mode-btn">Finish calibration</button></div>
+    <p class="control-note">Return probes to the aquarium before finishing.</p>
+    <div class="calibration-live" aria-live="off"><span>pH ADC: <strong id="live-ph-adc">—</strong></span><span>Turbidity ADC:
+    <strong id="live-turbidity-adc">—</strong></span><span>Turbidity NTU: <strong id="live-turbidity-ntu">—</strong>
+    </span></div><small id="adc-note">Waiting for sensor readings.</small></section>
+  <form id="calibration-form" class="card settings-form">
+    <fieldset id="calibration-fields" disabled>
+      <legend class="visually-hidden">Calibration settings</legend><section class="ph-card" aria-labelledby="ph-heading">
+      <div class="ph-heading"><span class="ph-mark" aria-hidden="true">pH</span><h2 id="ph-heading">pH calibration</h2>
+      </div><label class="calibration-toggle"><input type="checkbox" id="ph-custom"> Use saved pH calibration</label>
+      <div class="ph-options"><label>Calibration method<select id="ph-points"><option value="2">2 points</option>
+      <option value="3">3 points · 4.01, 6.86 and 9.18</option></select></label><label id="ph-pair-field">Buffer pair
+      <select id="ph-pair"><option value="401_686">4.01 and 6.86</option><option value="686_918" selected>6.86 and 9.18
+      </option><option value="401_918">4.01 and 9.18</option></select></label></div><h3>Buffer readings</h3>
+      <p id="ph-reading-help">Place the probe in each buffer and enter its stable ADC reading.</p>
+      <div class="ph-readings"><label id="ph-acid-field" hidden>pH 4.01 buffer · ADC
+      <input id="adc401" type="number" min="1" max="1022" step="0.01" inputmode="decimal" aria-describedby="ph-reading-help">
+      </label><label id="ph-neutral-field">pH 6.86 buffer · ADC
+      <input id="adc686" type="number" min="1" max="1022" step="0.01" inputmode="decimal" aria-describedby="ph-reading-help">
+      </label><label id="ph-basic-field">pH 9.18 buffer · ADC
+      <input id="adc918" type="number" min="1" max="1022" step="0.01" inputmode="decimal" aria-describedby="ph-reading-help">
+      </label></div></section>
+    <h2>Turbidity calibration</h2><label class="calibration-toggle"><input type="checkbox" id="ntu-calibrated"> Use NTU reference calibration
+    </label><div id="ntu-calibration-panel" hidden><p class="control-note">Add at least two known-NTU references and their stable ADC readings.
+    </p><div id="ntu-points" class="calibration-ranges"></div>
+    <button id="add-ntu-point" type="button" class="mode-btn">Add reference point</button></div><h3>Clarity ranges</h3>
+    <label>Range unit<select id="turbidity-unit"><option value="ADC">ADC</option><option value="NTU">NTU</option>
+    </select></label><label class="calibration-toggle"><input type="checkbox" id="turbidity-custom"> Apply custom ranges on this Pi
+    </label><p id="range-unit-note" class="control-note"></p><div id="turbidity-ranges" class="calibration-ranges">
+    </div><button id="add-range" type="button" class="mode-btn">Add range</button>
+    <button id="save-calibration" type="submit" class="mode-btn">Save calibration</button></fieldset>
+  <p id="calibration-message" role="status" aria-live="polite"></p></form>
+{% endif %}
+</main>
+</div><script src="{{ url_for('static', filename='script.js') }}?v=39"></script></body>
+</html>
